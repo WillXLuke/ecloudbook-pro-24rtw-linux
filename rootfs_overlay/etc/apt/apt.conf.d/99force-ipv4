@@ -1,0 +1,5 @@
+# The TUNA mirror answers 403 Forbidden over IPv6 on this LAN, and apt
+# otherwise resolves AAAA records and hangs/fails on downloads.
+Acquire::ForceIPv4 "true";
+Acquire::Retries "3";
+Acquire::https::Timeout "20";
