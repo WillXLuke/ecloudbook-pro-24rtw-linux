@@ -132,7 +132,14 @@
 };
 
 &sdio_pwrseq {
-	reset-gpios = <&gpio0 RK_PB5 GPIO_ACTIVE_HIGH>,
+	/*
+	 * mmc-pwrseq-simple drives logical 1 in pre_power_on and logical 0 in
+	 * post_power_on, so GPIO_ACTIVE_LOW means: asserted (low) while powering
+	 * up, released (high) afterwards. Declaring GPIO0_B5 ACTIVE_HIGH (the
+	 * W620D v22 layer) left the chip reset asserted after power-on, which is
+	 * why the SDIO card never answered CMD5.
+	 */
+	reset-gpios = <&gpio0 RK_PB5 GPIO_ACTIVE_LOW>,
 		      <&gpio3 RK_PD5 GPIO_ACTIVE_LOW>;
 };
 
@@ -141,86 +148,23 @@
 	status = "okay";
 	/delete-property/ sd-uhs-sdr104;
 	max-frequency = <50000000>;
+	/*
+	 * vqmmc must model the real IO domain: pmu_io_domains vccio3 = vccio_sd,
+	 * which runs at 3.3 V here. The W620D tree pointed vqmmc at
+	 * vcca1v8_pmu (fixed 1.8 V), so the MMC core programmed 1.8 V
+	 * signalling against a 3.3 V rail.
+	 */
+	vqmmc-supply = <&vccio_sd>;
 };
 
 /*
- * WiFi is very likely a PCIe MT7921K/MT7922 class module: the factory DTB
- * enables pcie@fe260000 (pcie2x1) with reset on GPIO3_C1 and a switched
- * 3.3V rail on GPIO0_D4, and the vendor system image contains
- * `mt7961_pcie` driver strings.
- *
- * Mainline 6.12/6.13 has no rk3568 pcie2x1 node at all, so it is added here,
- * modelled on the in-tree pcie3x1 node (same DW driver) with the pcie2x1
- * register/clock/reset/IRQ data taken from the factory DTB entry 10.
+ * PCIe (pcie2x1 @ fe260000) is NOT enabled: the WiFi is soldered (so SDIO, not
+ * an M.2 PCIe module) and hand-writing the missing mainline pcie2x1 node made
+ * the kernel hang before /init. The factory enables it for the M.2 slot; keep
+ * it disabled until someone brings the controller up properly.
+ * Factory data for that work (resource DTB entry 10):
+ *   reset-gpios = <&gpio3 RK_PC1 GPIO_ACTIVE_HIGH>, vpcie3v3-supply on GPIO0_D4,
+ *   phys = <&combphy2 PHY_TYPE_PCIE>, clock names aclk_mst/aclk_slv/aclk_dbi/
+ *   pclk/aux (ACLK_PCIE20_*), resets = SRST_PCIE20_POWERUP, IRQs 75/74/73/72/71.
  */
-/ {
-	vcc3v3_pcie: vcc3v3-pcie-regulator {
-		compatible = "regulator-fixed";
-		regulator-name = "vcc3v3_pcie";
-		regulator-min-microvolt = <3300000>;
-		regulator-max-microvolt = <3300000>;
-		regulator-boot-on;
-		enable-active-high;
-		gpio = <&gpio0 RK_PD4 GPIO_ACTIVE_HIGH>;
-		startup-delay-us = <5000>;
-		vin-supply = <&vcc3v3_sys>;
-	};
 
-	pcie2x1: pcie@fe260000 {
-		compatible = "rockchip,rk3568-pcie";
-		#address-cells = <3>;
-		#size-cells = <2>;
-		bus-range = <0x0 0xf>;
-		clocks = <&cru ACLK_PCIE20_MST>, <&cru ACLK_PCIE20_SLV>,
-			 <&cru ACLK_PCIE20_DBI>, <&cru PCLK_PCIE20>,
-			 <&cru CLK_PCIE20_AUX_NDFT>;
-		clock-names = "aclk_mst", "aclk_slv",
-			      "aclk_dbi", "pclk", "aux";
-		device_type = "pci";
-		interrupts = <GIC_SPI 75 IRQ_TYPE_LEVEL_HIGH>,
-			     <GIC_SPI 74 IRQ_TYPE_LEVEL_HIGH>,
-			     <GIC_SPI 73 IRQ_TYPE_LEVEL_HIGH>,
-			     <GIC_SPI 72 IRQ_TYPE_LEVEL_HIGH>,
-			     <GIC_SPI 71 IRQ_TYPE_LEVEL_HIGH>;
-		interrupt-names = "sys", "pmc", "msg", "legacy", "err";
-		#interrupt-cells = <1>;
-		interrupt-map-mask = <0 0 0 7>;
-		interrupt-map = <0 0 0 1 &pcie2x1_intc 0>,
-				<0 0 0 2 &pcie2x1_intc 1>,
-				<0 0 0 3 &pcie2x1_intc 2>,
-				<0 0 0 4 &pcie2x1_intc 3>;
-		linux,pci-domain = <0>;
-		num-ib-windows = <6>;
-		num-ob-windows = <2>;
-		max-link-speed = <2>;
-		msi-map = <0x0 &gic 0x1000 0x1000>;
-		num-lanes = <1>;
-		phys = <&combphy2 PHY_TYPE_PCIE>;
-		phy-names = "pcie-phy";
-		power-domains = <&power RK3568_PD_PIPE>;
-		reg = <0x3 0xc0000000 0x0 0x00400000>,
-		      <0x0 0xfe260000 0x0 0x00010000>,
-		      <0x0 0xf0000000 0x0 0x00100000>;
-		ranges = <0x01000000 0x0 0xf0100000 0x0 0xf0100000 0x0 0x00100000>,
-			 <0x02000000 0x0 0xf0200000 0x0 0xf0200000 0x0 0x01e00000>,
-			 <0x03000000 0x3 0x80000000 0x3 0x80000000 0x0 0x40000000>;
-		reg-names = "dbi", "apb", "config";
-		resets = <&cru SRST_PCIE20_POWERUP>;
-		reset-names = "pipe";
-		reset-gpios = <&gpio3 RK_PC1 GPIO_ACTIVE_HIGH>;
-		vpcie3v3-supply = <&vcc3v3_pcie>;
-		status = "okay";
-
-		pcie2x1_intc: legacy-interrupt-controller {
-			interrupt-controller;
-			#address-cells = <0>;
-			#interrupt-cells = <1>;
-			interrupt-parent = <&gic>;
-			interrupts = <GIC_SPI 72 IRQ_TYPE_EDGE_RISING>;
-		};
-	};
-};
-
-&combphy2 {
-	status = "okay";
-};
