@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * ZTE eCloudBook Pro 24RTW (W600D2, RK3568B2)
+ *
+ * Hardware facts from the factory Android image:
+ *   - U-Boot selects resource DTB entry 10: w600dsewifi6_v10
+ *     (SARADC ch1=598, ch4=779), not the W620D entry 17 (938/680).
+ *   - Panel: KDC KD140N3030A01, eDP, 1920x1080@60,
+ *     pixel clock 146.38 MHz, 309x174 mm, EDID present.
+ *   - The internal display is card0-eDP-1; HDMI is card0-HDMI-A-1.
+ *
+ * This port starts from the validated W620D tree and changes the eDP
+ * PHY behavior: the W620D/BOE N44 forced swing=2/pre=1 override must not
+ * be applied to the KD140N3030 panel. The panel timing comes from EDID.
+ */
+
+#include "rk3568-ecloudbook-air-24rtw-v30-charging-led.dts"
+
+/ {
+	model = "ZTE eCloudBook Pro 24RTW (W600D2)";
+	compatible = "zte,ecloudbook-pro-24rtw", "zte,w600d2", "rockchip,rk3568";
+};
+
+&edp_phy {
+	/delete-property/ zte,edp-v12-v13;
+};
