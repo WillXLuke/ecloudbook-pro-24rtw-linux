@@ -42,3 +42,8 @@ __pycache__/
 
 # Local diagnostic logs pulled from the device
 /logs/
+
+# Local working notes, not published
+/HANDOFF.md
+/docs/progress.md
+/docs/factory/authorized_keys.pub

@@ -28,7 +28,7 @@ Working:
 - Internal eDP panel, DRM (`card0-eDP-1`), framebuffer console, LightDM + i3
 - Internal keyboard, touchpad, webcam, audio, battery/charger
 - XFCE 4.20 desktop (LightDM default session), Mesa 25 / Panfrost GL 3.1
-- **WiFi 6** (MT7920 on PCIe) — static 192.168.5.50, ~1200 Mbit/s
+- **WiFi 6** (MT7920 on PCIe, MT7921E driver) — 5 GHz, 80 MHz, 2SS, ~1200 Mbit/s
 - USB Ethernet, SSH
 - A/B slots with a committed fallback image (slot B primary)
 
