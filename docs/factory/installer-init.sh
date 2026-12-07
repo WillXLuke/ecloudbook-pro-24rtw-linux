@@ -89,6 +89,56 @@ done
 chmod 1777 "$EMMC/tmp"
 chown -R 1000:1000 "$EMMC/home/cloudbook"
 
+# Keep the journal across boots and install a unit that records boot progress
+# on p13. Without this a failed handover leaves no trace we can read from
+# Android, because p20 is ext4 by then.
+mkdir -p "$EMMC/var/log/journal" "$EMMC/usr/local/sbin" \
+         "$EMMC/etc/systemd/system/multi-user.target.wants"
+cat > "$EMMC/usr/local/sbin/cloudbook-bootlog.sh" <<'EOS'
+#!/bin/sh
+STAGE=/mnt/cloudbook-backup
+DEV=""
+mkdir -p "$STAGE"
+for i in $(seq 1 40); do
+  for b in 0 1 2; do
+    if [ -b "/dev/mmcblk${b}p13" ]; then DEV="/dev/mmcblk${b}p13"; break 2; fi
+  done
+  sleep 1
+done
+[ -n "$DEV" ] || exit 0
+mount -t ext4 -o rw "$DEV" "$STAGE" 2>/dev/null || exit 0
+D="$STAGE/cloudbook-install"
+mkdir -p "$D" 2>/dev/null
+{
+  echo "===== boot-reached-$1 $(date -Is) uptime=$(cut -d' ' -f1 /proc/uptime) ====="
+  echo "--- failed units"
+  systemctl --failed --no-pager 2>&1
+  echo "--- addresses"
+  ip -br a 2>&1
+  echo "--- lightdm/ssh"
+  systemctl is-active lightdm ssh 2>&1
+  echo "--- journal tail"
+  journalctl -b --no-pager 2>&1 | tail -200
+} >> "$D/boot-log-last.txt" 2>&1
+sync
+umount "$STAGE" 2>/dev/null
+exit 0
+EOS
+chmod 755 "$EMMC/usr/local/sbin/cloudbook-bootlog.sh"
+cat > "$EMMC/etc/systemd/system/cloudbook-bootlog.service" <<'EOS'
+[Unit]
+Description=Record boot progress on the backup partition
+After=multi-user.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/cloudbook-bootlog.sh multi
+[Install]
+WantedBy=multi-user.target
+EOS
+ln -sf /etc/systemd/system/cloudbook-bootlog.service \
+      "$EMMC/etc/systemd/system/multi-user.target.wants/cloudbook-bootlog.service"
+echo "boot logging unit installed"
+
 if [ -f "$STAGE/cloudbook-wifi.nmconnection" ]; then
     mkdir -p "$EMMC/etc/NetworkManager/system-connections"
     cp "$STAGE/cloudbook-wifi.nmconnection" \
@@ -121,6 +171,31 @@ cp "$STAGE/misc_commit_slot_a.img" "$STAGE/misc_restore_slot_b.img" \
 [ -x "$EMMC/usr/bin/i3" ] || fail "i3 missing"
 grep -q '^LABEL=EMMC_ROOTFS /' "$EMMC/etc/fstab" || fail "fstab label missing"
 
+# Preflight the extracted rootfs from inside a chroot before handing over to it.
+# Everything lands in installer.log on p13, so a failed final boot can still be
+# diagnosed from Android after the A/B fallback.
+echo "=== preflight (chroot into installed rootfs) ==="
+if [ -x /bin/chroot ]; then
+    chroot "$EMMC" /bin/sh -c '
+        echo "chroot_ok"
+        echo "arch: $(uname -m 2>&1)"
+        echo "init: $(readlink -f /sbin/init 2>&1)"
+        echo "modules: $(ls -d /usr/lib/modules/6.12.117-cloudbook 2>&1)"
+        echo "--- systemd --version"
+        /usr/lib/systemd/systemd --version 2>&1 | head -3
+        echo "--- ld.so.cache"
+        ls -l /etc/ld.so.cache 2>&1
+        echo "--- fstab"
+        cat /etc/fstab
+        echo "--- top level"
+        ls /
+        echo "--- preflight_done"
+    ' 2>&1 || echo "PREFLIGHT_RC=$?"
+else
+    echo "no chroot applet available"
+fi
+echo "=== end preflight ==="
+
 echo "INSTALL_READY"
 sync
 cp "$LOG" "$EMMC/root/install.log" 2>/dev/null
@@ -145,6 +220,9 @@ mount -t ext4 "$ROOT_DEV" "$EMMC" 2>/dev/null && {
     umount "$EMMC" 2>/dev/null
 }
 
+echo "=== installer dmesg tail ==="
+dmesg 2>/dev/null | tail -30
+echo "=== boot image written: $(sha256sum "$STAGE/boot_linux_612_v30_emmc_rebuild.img" | awk '{print $1}')"
 echo "INSTALL_OK"
 sync
 umount /backup 2>/dev/null

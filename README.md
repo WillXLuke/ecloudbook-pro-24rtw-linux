@@ -1,50 +1,52 @@
 # ZTE eCloudBook Pro 24RTW (W600D2) — mainline Linux port
 
-This is a new, separate port for the **eCloudBook Pro 24RTW / rk3568_r_w600d2**.
-It is **not** the CloudBook Air CT2000-24RTW / W620D target of the donor repo.
+Port of mainline Linux 6.12 LTS to the **eCloudBook Pro 24RTW /
+`rk3568_r_w600d2`**. This is **not** the CloudBook Air CT2000-24RTW (W620D)
+target of the donor repo; the DTS starts from that tree but the board differs
+in panel, keyboard rail and WiFi chip.
+
+**Read `HANDOFF.md` first — it documents the working state, the slot-control
+gotchas and the remaining WiFi work.**
 
 ## Hardware
 
-- Rockchip RK3568B2, 4 GB LPDDR4, 32 GB eMMC
-- Internal panel: **KDC KD140N3030A01**, eDP, **1920×1080@60**, EDID present
-- Android uses `card0-eDP-1`; factory U-Boot selects resource DTB entry 10
-  (`w600dsewifi6_v10`, SARADC ch1=598, ch4=779)
-- WiFi/BT: MT7663S SDIO (same family as the donor port)
+- Rockchip RK3568B2, 4 GB LPDDR4, 32 GB eMMC (`/dev/mmcblk0` in Linux)
+- Panel: **KDC KD140N3030A01**, eDP, 1920×1080@60, 146.38 MHz, 309×174 mm,
+  EDID present (`docs/factory/panel-edid.bin`)
+- Keyboard: internal USB HID `258a:0001` SINO WEALTH, power rail **GPIO3_A3**
+  (W620D used GPIO0_C7)
+- Touchpad: `091A:0255` hid-over-i2c on i2c4
+- WiFi/BT: **MediaTek MT7961 / MT7921S (SDIO)** — not MT7663S
+- Factory U-Boot selects resource DTB entry 10
+  (`rk3568-w600dsewifi6_v10`, SARADC ch1=598, ch4=779)
 
 ## Status
 
-- Kernel 6.12.117 build and W600D2 DTB: **built**
-- Factory EDID/DTB/DTBO analysis: **done**
-- W600D2 DTB change: remove the W620D/BOE `zte,edp-v12-v13` PHY override
-- Rootfs installer already reached `INSTALL_OK` on this device, but the final
-  Linux boot used the old W620D DTB/panel and stayed black.
-- The next step is to prove the W600D2 eDP panel with the diagnostic image,
-  then install. **Do not boot the old W620D final image again.**
+Working:
+- Linux 6.12.117 boots Debian 13 from eMMC (`p20`, ext4, `LABEL=EMMC_ROOTFS`)
+- Internal eDP panel, DRM (`card0-eDP-1`), framebuffer console, LightDM + i3
+- Internal keyboard, touchpad, webcam, audio, battery/charger
+- USB Ethernet, SSH
+- A/B slots with a committed fallback image (slot B primary)
+
+Not working yet:
+- WiFi (MT7921S does not enumerate on SDIO) — see `HANDOFF.md` §5
+- Bluetooth
 
 ## Key files
 
-- `mainline-6.12/rk3568-ecloudbook-pro-24rtw-w600d2.dts` — new DTS
-- `pack_boot_linux.py` — patches **all** resource DTB entries that fit
-  (U-Boot selects entry 10; the old packer only did 0/17)
-- `build_kernel_612.sh` — defaults to the W600D2 DTS
-- `build_boot_linux_612.sh` — W600D2 boot image name
-- `HANDOFF.md` — complete state, findings, recovery/install commands, pitfalls
-- `docs/factory/` — panel EDID, factory resource entry 10, dtbo_b overlay
+- `mainline-6.12/rk3568-ecloudbook-pro-24rtw-w600d2.dts` — W600D2 DTS
+  (panel-dpi node, eDP PHY override removed, keyboard rail, WiFi/SDIO)
+- `pack_boot_linux.py` — packs kernel/initramfs/DTB and patches every resource
+  DTB entry that fits (U-Boot selects entry 10; the old packer only did 0/17)
+- `build_kernel_612.sh` — kernel build (pass `DTS_SRC` to override the DTS)
+- `build_boot_linux_612.sh` — boot image assembly
+- `tools/mkinitramfs_newc.py` — builds a newc cpio initramfs without root
+- `docs/factory/` — factory EDID, resource DTB entry 10, dtbo dump,
+  installer/final/diag initramfs init scripts
 
-## Local diagnostic artifacts
+## Boot slots (important)
 
-Ignored by git but present in `artifacts/`:
-
-- `boot_diag_w600d2.img` — panel/eMMC diagnostic via pstore; does not touch p20
-- `boot_linux_w600d2.img` — final boot image (not yet boot-tested)
-- `boot_installer_w600d2.img` — installer with W600D2 DTB
-- `diag-initramfs-w600d2.img`
-
-Rootfs archives remain in the donor repo:
-`~/Desktop/cloudbook-air-mainline-linux/artifacts/`.
-
-## Read first
-
-**`HANDOFF.md`**. It contains the recovery sequence, the device-side backup
-layout, exact flash commands, the eDP debugging plan, and the mistakes already
-made.
+`misc` holds multiple A/B metadata records. **Always write a whole 4 MiB misc
+image** (`/root/install/misc_*.img` on the device); never patch fields with
+`dd seek`. See `HANDOFF.md` §2.

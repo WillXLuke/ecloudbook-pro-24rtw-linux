@@ -10,8 +10,21 @@
  *   - The internal display is card0-eDP-1; HDMI is card0-HDMI-A-1.
  *
  * This port starts from the validated W620D tree and changes the eDP
- * PHY behavior: the W620D/BOE N44 forced swing=2/pre=1 override must not
- * be applied to the KD140N3030 panel. The panel timing comes from EDID.
+ * path in three ways:
+ *
+ *  1. The W620D/BOE N44 forced swing=2/pre=1 PHY override must not be
+ *     applied to the KD140N3030 panel (factory Android uses normal link
+ *     training).
+ *  2. The W620D tree described the panel as `compatible = "edp-panel"`
+ *     inside the eDP `aux-bus`. That cannot work on mainline: panel-edp's
+ *     platform probe explicitly rejects the bare "edp-panel" compatible
+ *     (it is DP-AUX-bus only) and the Rockchip Analogix DP driver never
+ *     calls of_dp_aux_populate_bus(), so the panel node is never turned
+ *     into a device. rockchip_dp_probe() then fails with -EPROBE_DEFER
+ *     forever and eDP/panel never come up. Replace it with a top-level
+ *     `panel-dpi` node that panel-simple binds, with timings taken
+ *     verbatim from the factory EDID (docs/factory/panel-edid.bin).
+ *  3. Give the panel rail 100 ms to come up before link training.
  */
 
 #include "rk3568-ecloudbook-air-24rtw-v30-charging-led.dts"
@@ -19,8 +32,111 @@
 / {
 	model = "ZTE eCloudBook Pro 24RTW (W600D2)";
 	compatible = "zte,ecloudbook-pro-24rtw", "zte,w600d2", "rockchip,rk3568";
+
+	/*
+	 * KDC KD140N3030A01, 1920x1080@59.94, 146.38 MHz.
+	 * EDID DTD0: hfront 48, hsync 32, hback 140, vfront 3, vsync 6,
+	 * vback 51, H sync active high, V sync active low, DE active high,
+	 * 309x174 mm.
+	 */
+	edp_panel: edp-panel {
+		compatible = "panel-dpi";
+		status = "okay";
+
+		power-supply = <&vcc3v3_lcd_edp>;
+		enable-gpios = <&gpio2 RK_PD4 GPIO_ACTIVE_HIGH>;
+		backlight = <&backlight>;
+
+		width-mm = <309>;
+		height-mm = <174>;
+
+		/*
+		 * No pinctrl here: the edp_pwr_en group (GPIO2_D5) is owned by the
+		 * vcc3v3_lcd_edp regulator. Re-claiming it here makes panel-simple
+		 * fail with -EINVAL and eDP then defers forever.
+		 */
+
+		panel-timing {
+			clock-frequency = <146380000>;
+			hactive = <1920>;
+			vactive = <1080>;
+			hfront-porch = <48>;
+			hsync-len = <32>;
+			hback-porch = <140>;
+			vfront-porch = <3>;
+			vsync-len = <6>;
+			vback-porch = <51>;
+			hsync-active = <1>;
+			vsync-active = <0>;
+			de-active = <1>;
+			pixelclk-active = <0>;
+		};
+
+		port {
+			panel_in_edp: endpoint {
+				remote-endpoint = <&edp_out_panel>;
+			};
+		};
+	};
 };
 
 &edp_phy {
 	/delete-property/ zte,edp-v12-v13;
+};
+
+/* Drop the W620D aux-bus panel; it can never bind on mainline. */
+&edp {
+	/delete-node/ aux-bus;
+};
+
+/* EDID panel needs power stable before the DP link is trained. */
+&vcc3v3_lcd_edp {
+	startup-delay-us = <100000>;
+};
+
+/*
+ * W600D2 keyboard power: the factory `ztegpioctl` node drives
+ * gpio-keyboarpower = <&gpio3 RK_PA3 GPIO_ACTIVE_HIGH>.
+ * The W620D used GPIO0_C7, which is NOT the keyboard rail on this board.
+ * Keep both high: PA3 powers the internal SINO WEALTH USB keyboard and C7
+ * is left as the inherited tree had it.
+ */
+/ {
+	vcc_kbd_power: vcc-kbd-power {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc_kbd_power";
+		regulator-always-on;
+		regulator-boot-on;
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		enable-active-high;
+		gpio = <&gpio3 RK_PA3 GPIO_ACTIVE_HIGH>;
+		vin-supply = <&vcc3v3_sys>;
+	};
+};
+
+/*
+ * WiFi note: the chip is a MediaTek MT7961 / MT7921S (SDIO).
+ * Factory W600D2 data (resource DTB entry 10):
+ *   - WIFI,poweren_gpio = <&gpio0 RK_PA5 GPIO_ACTIVE_HIGH>  (power rail enable)
+ *   - WIFI,reset_gpio   = <&gpio0 RK_PB5 GPIO_ACTIVE_LOW>   (chip reset)
+ *   - mmc-pwrseq-simple reset-gpios = <&gpio3 RK_PD5 GPIO_ACTIVE_LOW>
+ * GPIO3_D5 must be driven LOW in normal operation; the W620D tree only
+ * handled GPIO0_B5, which leaves the module held in reset here.
+ */
+&vcc_wl {
+	enable-active-high;
+	gpio = <&gpio0 RK_PA5 GPIO_ACTIVE_HIGH>;
+};
+
+&sdio_pwrseq {
+	reset-gpios = <&gpio0 RK_PB5 GPIO_ACTIVE_HIGH>,
+		      <&gpio3 RK_PD5 GPIO_ACTIVE_LOW>;
+};
+
+/* Keep SDIO at plain high-speed for now (no UHS/SDR104 tuning). */
+&sdmmc1 {
+	status = "okay";
+	/delete-property/ sd-uhs-sdr104;
+	max-frequency = <50000000>;
 };

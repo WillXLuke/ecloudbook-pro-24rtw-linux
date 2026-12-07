@@ -39,3 +39,6 @@ __pycache__/
 /linux-6.12
 /kernel_build
 /artifacts
+
+# Local diagnostic logs pulled from the device
+/logs/
