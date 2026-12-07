@@ -192,3 +192,17 @@
 &combphy2 {
 	status = "okay";
 };
+
+/*
+ * Display clocks are left to the inherited v10 layer: VPLL = 659 MHz and
+ * dclk_vop1 = 164.75 MHz. Do not "fix" the pixel clock here:
+ *  - dclk_vop1 has an integer-only divider, so the DRM mode-set (146.38 MHz
+ *    from EDID) ends up at 659/5 = 131.8 MHz -> the panel actually runs at
+ *    ~54 Hz. Harmless for a desktop but not true 60 Hz.
+ *  - moving VPLL (e.g. 585.52 MHz = 4 x 146.38) gets clamped to 500 MHz and
+ *    breaks the RK3568 PCIe PHY reference, so the MT7920 link never trains.
+ *  - reparenting dclk_vop1 to HPLL (1188/8 = 148.5 MHz) collapses dclk to
+ *    24 MHz and floods vop2 warnings.
+ * Fixing this properly needs a clk driver change (exact PLL rate that divides
+ * into 146.38 MHz while leaving the PCIe reference alone).
+ */
