@@ -117,16 +117,18 @@
 
 /*
  * WiFi note: the chip is a MediaTek MT7961 / MT7921S (SDIO).
- * Factory W600D2 data (resource DTB entry 10):
- *   - WIFI,poweren_gpio = <&gpio0 RK_PA5 GPIO_ACTIVE_HIGH>  (power rail enable)
+ * Factory W600D2 data (resource DTB entry 10 `wireless-wlan`):
+ *   - WIFI,vbat_gpio    = <&gpio0 RK_PA5 GPIO_ACTIVE_LOW>   NO poweren_gpio!
  *   - WIFI,reset_gpio   = <&gpio0 RK_PB5 GPIO_ACTIVE_LOW>   (chip reset)
  *   - mmc-pwrseq-simple reset-gpios = <&gpio3 RK_PD5 GPIO_ACTIVE_LOW>
- * GPIO3_D5 must be driven LOW in normal operation; the W620D tree only
- * handled GPIO0_B5, which leaves the module held in reset here.
+ * `vbat_gpio` being ACTIVE_LOW means the powered state is physical LOW, which
+ * is what the inherited v21 layer did. GPIO3_D5 must also be driven LOW
+ * (deasserted); the W620D tree only handled GPIO0_B5 and left the module held
+ * in reset here.
  */
 &vcc_wl {
-	enable-active-high;
-	gpio = <&gpio0 RK_PA5 GPIO_ACTIVE_HIGH>;
+	/delete-property/ enable-active-high;
+	gpio = <&gpio0 RK_PA5 GPIO_ACTIVE_LOW>;
 };
 
 &sdio_pwrseq {
@@ -139,4 +141,86 @@
 	status = "okay";
 	/delete-property/ sd-uhs-sdr104;
 	max-frequency = <50000000>;
+};
+
+/*
+ * WiFi is very likely a PCIe MT7921K/MT7922 class module: the factory DTB
+ * enables pcie@fe260000 (pcie2x1) with reset on GPIO3_C1 and a switched
+ * 3.3V rail on GPIO0_D4, and the vendor system image contains
+ * `mt7961_pcie` driver strings.
+ *
+ * Mainline 6.12/6.13 has no rk3568 pcie2x1 node at all, so it is added here,
+ * modelled on the in-tree pcie3x1 node (same DW driver) with the pcie2x1
+ * register/clock/reset/IRQ data taken from the factory DTB entry 10.
+ */
+/ {
+	vcc3v3_pcie: vcc3v3-pcie-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc3v3_pcie";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		regulator-boot-on;
+		enable-active-high;
+		gpio = <&gpio0 RK_PD4 GPIO_ACTIVE_HIGH>;
+		startup-delay-us = <5000>;
+		vin-supply = <&vcc3v3_sys>;
+	};
+
+	pcie2x1: pcie@fe260000 {
+		compatible = "rockchip,rk3568-pcie";
+		#address-cells = <3>;
+		#size-cells = <2>;
+		bus-range = <0x0 0xf>;
+		clocks = <&cru ACLK_PCIE20_MST>, <&cru ACLK_PCIE20_SLV>,
+			 <&cru ACLK_PCIE20_DBI>, <&cru PCLK_PCIE20>,
+			 <&cru CLK_PCIE20_AUX_NDFT>;
+		clock-names = "aclk_mst", "aclk_slv",
+			      "aclk_dbi", "pclk", "aux";
+		device_type = "pci";
+		interrupts = <GIC_SPI 75 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 74 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 73 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 72 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 71 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "sys", "pmc", "msg", "legacy", "err";
+		#interrupt-cells = <1>;
+		interrupt-map-mask = <0 0 0 7>;
+		interrupt-map = <0 0 0 1 &pcie2x1_intc 0>,
+				<0 0 0 2 &pcie2x1_intc 1>,
+				<0 0 0 3 &pcie2x1_intc 2>,
+				<0 0 0 4 &pcie2x1_intc 3>;
+		linux,pci-domain = <0>;
+		num-ib-windows = <6>;
+		num-ob-windows = <2>;
+		max-link-speed = <2>;
+		msi-map = <0x0 &gic 0x1000 0x1000>;
+		num-lanes = <1>;
+		phys = <&combphy2 PHY_TYPE_PCIE>;
+		phy-names = "pcie-phy";
+		power-domains = <&power RK3568_PD_PIPE>;
+		reg = <0x3 0xc0000000 0x0 0x00400000>,
+		      <0x0 0xfe260000 0x0 0x00010000>,
+		      <0x0 0xf0000000 0x0 0x00100000>;
+		ranges = <0x01000000 0x0 0xf0100000 0x0 0xf0100000 0x0 0x00100000>,
+			 <0x02000000 0x0 0xf0200000 0x0 0xf0200000 0x0 0x01e00000>,
+			 <0x03000000 0x3 0x80000000 0x3 0x80000000 0x0 0x40000000>;
+		reg-names = "dbi", "apb", "config";
+		resets = <&cru SRST_PCIE20_POWERUP>;
+		reset-names = "pipe";
+		reset-gpios = <&gpio3 RK_PC1 GPIO_ACTIVE_HIGH>;
+		vpcie3v3-supply = <&vcc3v3_pcie>;
+		status = "okay";
+
+		pcie2x1_intc: legacy-interrupt-controller {
+			interrupt-controller;
+			#address-cells = <0>;
+			#interrupt-cells = <1>;
+			interrupt-parent = <&gic>;
+			interrupts = <GIC_SPI 72 IRQ_TYPE_EDGE_RISING>;
+		};
+	};
+};
+
+&combphy2 {
+	status = "okay";
 };
