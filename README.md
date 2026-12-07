@@ -16,7 +16,8 @@ gotchas and the remaining WiFi work.**
 - Keyboard: internal USB HID `258a:0001` SINO WEALTH, power rail **GPIO3_A3**
   (W620D used GPIO0_C7)
 - Touchpad: `091A:0255` hid-over-i2c on i2c4
-- WiFi/BT: **MediaTek MT7961 / MT7921S (SDIO)** — not MT7663S
+- WiFi: **MediaTek MT7920QEN on PCIe** (`14c3:7961`, ASIC rev 79200010,
+  driven by `mt7921e`) — working, WiFi 6 80 MHz 2SS
 - Factory U-Boot selects resource DTB entry 10
   (`rk3568-w600dsewifi6_v10`, SARADC ch1=598, ch4=779)
 
@@ -26,17 +27,20 @@ Working:
 - Linux 6.12.117 boots Debian 13 from eMMC (`p20`, ext4, `LABEL=EMMC_ROOTFS`)
 - Internal eDP panel, DRM (`card0-eDP-1`), framebuffer console, LightDM + i3
 - Internal keyboard, touchpad, webcam, audio, battery/charger
+- XFCE 4.20 desktop (LightDM default session), Mesa 25 / Panfrost GL 3.1
+- **WiFi 6** (MT7920 on PCIe) — static 192.168.5.50, ~1200 Mbit/s
 - USB Ethernet, SSH
 - A/B slots with a committed fallback image (slot B primary)
 
 Not working yet:
-- WiFi (MT7921S does not enumerate on SDIO) — see `HANDOFF.md` §5
-- Bluetooth
+- Bluetooth (untried)
+- Vulkan (PanVK does not support Bifrost G52)
 
 ## Key files
 
 - `mainline-6.12/rk3568-ecloudbook-pro-24rtw-w600d2.dts` — W600D2 DTS
-  (panel-dpi node, eDP PHY override removed, keyboard rail, WiFi/SDIO)
+  (panel-dpi node, eDP PHY override removed, keyboard rail on GPIO3_A3,
+  `pcie2x1` + combphy2 + `vcc3v3_pcie`/PERST# for the MT7920, disabled SDIO)
 - `pack_boot_linux.py` — packs kernel/initramfs/DTB and patches every resource
   DTB entry that fits (U-Boot selects entry 10; the old packer only did 0/17)
 - `build_kernel_612.sh` — kernel build (pass `DTS_SRC` to override the DTS)

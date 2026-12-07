@@ -158,13 +158,37 @@
 };
 
 /*
- * PCIe (pcie2x1 @ fe260000) is NOT enabled: the WiFi is soldered (so SDIO, not
- * an M.2 PCIe module) and hand-writing the missing mainline pcie2x1 node made
- * the kernel hang before /init. The factory enables it for the M.2 slot; keep
- * it disabled until someone brings the controller up properly.
- * Factory data for that work (resource DTB entry 10):
- *   reset-gpios = <&gpio3 RK_PC1 GPIO_ACTIVE_HIGH>, vpcie3v3-supply on GPIO0_D4,
- *   phys = <&combphy2 PHY_TYPE_PCIE>, clock names aclk_mst/aclk_slv/aclk_dbi/
- *   pclk/aux (ACLK_PCIE20_*), resets = SRST_PCIE20_POWERUP, IRQs 75/74/73/72/71.
+ * WiFi: the chip is a soldered MediaTek MT7920QEN. In mainline the MT7920
+ * (PCI vendor/device 14c3:7920) is driven by mt7921e over *PCIe* -- there is
+ * no SDIO ID for it (mt7921s only matches 0x7901), which is why the sdmmc1
+ * work never got a CMD5 reply.
+ *
+ * rk356x.dtsi already carries a coherent pcie2x1@fe260000 node; enable it and
+ * add only what the board needs: the switched 3.3V rail on GPIO0_D4 (factory
+ * `vcc3v3_pcie`) and PERST# on GPIO3_C1. Firmware for MT7920 is
+ * mediatek/WIFI_RAM_CODE_MT7961_1a.bin + WIFI_MT7961_patch_mcu_1a_2_hdr.bin
+ * (both already installed in the rootfs).
  */
+/ {
+	vcc3v3_pcie: vcc3v3-pcie-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc3v3_pcie";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		regulator-boot-on;
+		enable-active-high;
+		gpio = <&gpio0 RK_PD4 GPIO_ACTIVE_HIGH>;
+		startup-delay-us = <5000>;
+		vin-supply = <&vcc3v3_sys>;
+	};
+};
 
+&pcie2x1 {
+	status = "okay";
+	reset-gpios = <&gpio3 RK_PC1 GPIO_ACTIVE_HIGH>;
+	vpcie3v3-supply = <&vcc3v3_pcie>;
+};
+
+&combphy2 {
+	status = "okay";
+};
